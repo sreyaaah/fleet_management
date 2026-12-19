@@ -1,0 +1,489 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  DRIVER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum VehicleStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+  SOLD
+}
+
+enum TripStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CORRECTION_REQUESTED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  CORRECTION_REQUESTED
+}
+
+enum TyreStatus {
+  ACTIVE
+  WORN
+  REPLACED
+  DAMAGED
+}
+
+enum EmiPaymentStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+enum VendorCategory {
+  SERVICE
+  FUEL
+  REPAIR
+  TYRE
+  PARTS
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  mobileNumber String     @unique @map("mobile_number")
+  passwordHash String?    @map("password_hash")
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  owner            Owner?
+  driver           Driver?
+  expenseApprovals ExpenseApproval[] @relation("ReviewedBy")
+  notifications    Notification[]
+  activityLogs     ActivityLog[]
+
+  @@map("users")
+}
+
+model Owner {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @unique @map("user_id")
+  businessName String?  @map("business_name")
+  address      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drivers   Driver[]
+  vehicles  Vehicle[]
+  customers Customer[]
+  vendors   Vendor[]
+
+  @@map("owners")
+}
+
+model Driver {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @unique @map("user_id")
+  ownerId       Int      @map("owner_id")
+  name          String
+  licenseNumber String?  @map("license_number")
+  activeStatus  Boolean  @default(true) @map("active_status")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user        User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner       Owner                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  assignments VehicleDriverAssignment[]
+  trips       Trip[]
+  expenses    TripExpense[]
+  fuelRecords FuelRecord[]
+
+  @@index([ownerId])
+  @@map("drivers")
+}
+
+model Vehicle {
+  id                 Int           @id @default(autoincrement())
+  ownerId            Int           @map("owner_id")
+  registrationNumber String        @unique @map("registration_number")
+  type               String
+  manufacturer       String
+  model              String
+  purchaseDate       DateTime?     @map("purchase_date") @db.Date
+  purchasePrice      Decimal?      @map("purchase_price") @db.Decimal(12, 2)
+  currentOdometer    Int           @default(0) @map("current_odometer")
+  status             VehicleStatus @default(ACTIVE)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  owner              Owner                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  driverAssignments  VehicleDriverAssignment[]
+  trips              Trip[]
+  tripExpenses       TripExpense[]
+  fuelRecords        FuelRecord[]
+  maintenanceRecords MaintenanceRecord[]
+  serviceRecords     ServiceRecord[]
+  tyres              Tyre[]
+  loans              Loan[]
+  insurances         Insurance[]
+  permits            Permit[]
+  documents          Document[]
+
+  @@index([ownerId])
+  @@map("vehicles")
+}
+
+model VehicleDriverAssignment {
+  id           Int       @id @default(autoincrement())
+  vehicleId    Int       @map("vehicle_id")
+  driverId     Int       @map("driver_id")
+  assignedFrom DateTime  @default(now()) @map("assigned_from")
+  assignedTo   DateTime? @map("assigned_to")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driver  Driver  @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, assignedTo])
+  @@index([driverId, assignedTo])
+  @@map("vehicle_driver_assignments")
+}
+
+model Trip {
+  id           Int        @id @default(autoincrement())
+  vehicleId    Int        @map("vehicle_id")
+  driverId     Int        @map("driver_id")
+  date         DateTime   @db.Date
+  startingKm   Int        @map("starting_km")
+  endingKm     Int?       @map("ending_km")
+  fromLocation String     @map("from_location")
+  toLocation   String     @map("to_location")
+  customerId   Int?       @map("customer_id")
+  status       TripStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  vehicle     Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driver      Driver        @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  customer    Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  incomes     TripIncome[]
+  expenses    TripExpense[]
+  fuelRecords FuelRecord[]
+
+  @@index([vehicleId])
+  @@index([driverId])
+  @@map("trips")
+}
+
+model TripIncome {
+  id            Int      @id @default(autoincrement())
+  tripId        Int      @map("trip_id")
+  amount        Decimal  @db.Decimal(12, 2)
+  incomeType    String   @map("income_type")
+  paymentStatus String   @map("payment_status")
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@map("trip_income")
+}
+
+model TripExpense {
+  id             Int           @id @default(autoincrement())
+  tripId         Int           @map("trip_id")
+  driverId       Int           @map("driver_id")
+  vehicleId      Int           @map("vehicle_id")
+  vendorId       Int?          @map("vendor_id")
+  category       String
+  amount         Decimal       @db.Decimal(12, 2)
+  receiptUrl     String?       @map("receipt_url")
+  status         ExpenseStatus @default(PENDING)
+  notes          String?
+  date           DateTime      @db.Date
+  idempotencyKey String?       @unique @map("idempotency_key")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  trip      Trip              @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driver    Driver            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  vehicle   Vehicle           @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vendor    Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  approvals ExpenseApproval[]
+
+  @@index([status])
+  @@index([tripId])
+  @@index([vehicleId])
+  @@map("trip_expenses")
+}
+
+model ExpenseApproval {
+  id            Int              @id @default(autoincrement())
+  tripExpenseId Int              @map("trip_expense_id")
+  reviewedBy    Int              @map("reviewed_by")
+  decision      ApprovalDecision
+  decisionDate  DateTime         @default(now()) @map("decision_date")
+  remarks       String?
+
+  tripExpense TripExpense @relation(fields: [tripExpenseId], references: [id], onDelete: Cascade)
+  reviewer    User        @relation("ReviewedBy", fields: [reviewedBy], references: [id], onDelete: Restrict)
+
+  @@index([tripExpenseId])
+  @@map("expense_approvals")
+}
+
+model FuelRecord {
+  id         Int      @id @default(autoincrement())
+  vehicleId  Int      @map("vehicle_id")
+  driverId   Int?     @map("driver_id")
+  tripId     Int?     @map("trip_id")
+  date       DateTime @db.Date
+  odometer   Int
+  quantity   Decimal  @db.Decimal(10, 2)
+  cost       Decimal  @db.Decimal(12, 2)
+  station    String?
+  receiptUrl String?  @map("receipt_url")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driver  Driver? @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  trip    Trip?   @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId])
+  @@map("fuel_records")
+}
+
+model MaintenanceRecord {
+  id          Int      @id @default(autoincrement())
+  vehicleId   Int      @map("vehicle_id")
+  date        DateTime @db.Date
+  type        String
+  description String?
+  cost        Decimal  @db.Decimal(12, 2)
+  odometer    Int?
+  vendorId    Int?     @map("vendor_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vendor  Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId])
+  @@map("maintenance_records")
+}
+
+model ServiceRecord {
+  id              Int       @id @default(autoincrement())
+  vehicleId       Int       @map("vehicle_id")
+  serviceDate     DateTime  @map("service_date") @db.Date
+  serviceType     String    @map("service_type")
+  vendorId        Int?      @map("vendor_id")
+  cost            Decimal   @db.Decimal(12, 2)
+  odometer        Int
+  nextServiceDate DateTime? @map("next_service_date") @db.Date
+  nextServiceKm   Int?      @map("next_service_km")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vendor  Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId])
+  @@index([nextServiceDate])
+  @@map("service_records")
+}
+
+model Tyre {
+  id              Int        @id @default(autoincrement())
+  vehicleId       Int        @map("vehicle_id")
+  tyreNumber      String     @map("tyre_number")
+  position        String
+  brand           String
+  purchaseDate    DateTime   @map("purchase_date") @db.Date
+  purchaseCost    Decimal    @map("purchase_cost") @db.Decimal(12, 2)
+  installationKm  Int        @map("installation_km")
+  currentKm       Int        @map("current_km")
+  replacementDate DateTime?  @map("replacement_date") @db.Date
+  status          TyreStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("tyres")
+}
+
+model Loan {
+  id                Int      @id @default(autoincrement())
+  vehicleId         Int      @map("vehicle_id")
+  lender            String
+  principalAmount   Decimal  @map("principal_amount") @db.Decimal(12, 2)
+  outstandingAmount Decimal  @map("outstanding_amount") @db.Decimal(12, 2)
+  interestRate      Decimal  @map("interest_rate") @db.Decimal(5, 2)
+  startDate         DateTime @map("start_date") @db.Date
+  endDate           DateTime @map("end_date") @db.Date
+  emiAmount         Decimal  @map("emi_amount") @db.Decimal(12, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  vehicle     Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  emiPayments EmiPayment[]
+
+  @@index([vehicleId])
+  @@map("loans")
+}
+
+model EmiPayment {
+  id            Int              @id @default(autoincrement())
+  loanId        Int              @map("loan_id")
+  dueDate       DateTime         @map("due_date") @db.Date
+  amount        Decimal          @db.Decimal(12, 2)
+  paymentStatus EmiPaymentStatus @default(PENDING) @map("payment_status")
+  paidDate      DateTime?        @map("paid_date") @db.Date
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([dueDate])
+  @@index([loanId])
+  @@map("emi_payments")
+}
+
+model Insurance {
+  id            Int      @id @default(autoincrement())
+  vehicleId     Int      @map("vehicle_id")
+  provider      String
+  policyNumber  String   @map("policy_number")
+  startDate     DateTime @map("start_date") @db.Date
+  expiryDate    DateTime @map("expiry_date") @db.Date
+  premium       Decimal  @db.Decimal(12, 2)
+  documentUrl   String?  @map("document_url")
+  renewalStatus String   @map("renewal_status")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([expiryDate])
+  @@index([vehicleId])
+  @@map("insurance")
+}
+
+model Permit {
+  id             Int      @id @default(autoincrement())
+  vehicleId      Int      @map("vehicle_id")
+  documentType   String   @map("document_type")
+  documentNumber String   @map("document_number")
+  issueDate      DateTime @map("issue_date") @db.Date
+  expiryDate     DateTime @map("expiry_date") @db.Date
+  documentUrl    String?  @map("document_url")
+  status         String
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([expiryDate])
+  @@index([vehicleId])
+  @@map("permits")
+}
+
+model Document {
+  id           Int      @id @default(autoincrement())
+  vehicleId    Int      @map("vehicle_id")
+  documentType String   @map("document_type")
+  documentUrl  String   @map("document_url")
+  uploadedAt   DateTime @default(now()) @map("uploaded_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("documents")
+}
+
+model Customer {
+  id                Int      @id @default(autoincrement())
+  ownerId           Int      @map("owner_id")
+  name              String
+  company           String?
+  phone             String?
+  email             String?
+  address           String?
+  outstandingAmount Decimal  @default(0) @map("outstanding_amount") @db.Decimal(12, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  owner Owner  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  trips Trip[]
+
+  @@index([ownerId])
+  @@map("customers")
+}
+
+model Vendor {
+  id        Int            @id @default(autoincrement())
+  ownerId   Int            @map("owner_id")
+  name      String
+  category  VendorCategory
+  phone     String?
+  address   String?
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  owner              Owner               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tripExpenses       TripExpense[]
+  maintenanceRecords MaintenanceRecord[]
+  serviceRecords     ServiceRecord[]
+
+  @@index([ownerId])
+  @@map("vendors")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  type      String
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model ActivityLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   Int      @map("entity_id")
+  oldValue   Json?    @map("old_value")
+  newValue   Json?    @map("new_value")
+  timestamp  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@map("activity_logs")
+}
+
